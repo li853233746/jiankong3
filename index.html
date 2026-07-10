@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>跨设备网页监控</title>
+  <script src="https://cdn.staticfile.org/peerjs/1.5.2/peerjs.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      height: 100%; width: 100%; background-color: #111827; color: #fff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overscroll-behavior: none; touch-action: manipulation; user-select: none;
+    }
+    #app { height: 100%; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; overflow-y: auto; }
+    .hidden { display: none !important; }
+    
+    /* 首页 */
+    .home-card { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 24px; }
+    .title { text-align: center; font-size: 28px; font-weight: bold; margin-bottom: 16px; }
+    .btn-card { padding: 24px; border-radius: 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; cursor: pointer; transition: 0.2s; border: none; text-align: center; }
+    .btn-card:active { transform: scale(0.97); }
+    .btn-card.blue { background-color: #2563eb; } .btn-card.blue:hover { background-color: #1d4ed8; }
+    .btn-card.gray { background-color: #374151; } .btn-card.gray:hover { background-color: #4b5563; }
+    .btn-card h2 { font-size: 18px; font-weight: 600; }
+    .btn-card p { font-size: 14px; opacity: 0.8; }
+    .tip { font-size: 12px; color: #6b7280; text-align: center; margin-top: 16px; line-height: 1.5; }
+    .alert-box { background: #7f1d1d; color: #fff; padding: 24px; border-radius: 12px; max-width: 400px; text-align: center; line-height: 1.6; }
+
+    /* 通用 */
+    .container { width: 100%; max-width: 600px; display: flex; flex-direction: column; gap: 12px; }
+    .back-btn { background: none; border: none; color: #9ca3af; cursor: pointer; display: flex; align-items: center; gap: 8px; align-self: flex-start; font-size: 16px; }
+    .back-btn:hover { color: #fff; }
+    
+    /* 视频自适应容器 */
+    .video-wrapper { position: relative; background: #000; border-radius: 16px; overflow: hidden; width: 100%; max-height: 70vh; display: flex; justify-content: center; align-items: center; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.3); }
+    video { max-width: 100%; max-height: 70vh; display: block; }
+    .video-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(31, 41, 55, 0.9); gap: 16px; padding: 16px; }
+    .status-badge { position: absolute; top: 8px; left: 8px; background: rgba(0,0,0,0.6); padding: 4px 12px; border-radius: 999px; font-size: 12px; display: flex; align-items: center; gap: 6px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; }
+    .dot.yellow { background: #eab308; } .dot.green { background: #22c55e; animation: pulse 2s infinite; } .dot.red { background: #ef4444; }
+    @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.5; } 100% { opacity: 1; } }
+
+    /* 音量条 */
+    .audio-meter-container { width: 100%; background: #1f2937; border-radius: 12px; padding: 8px 12px; display: flex; align-items: center; gap: 12px; }
+    .audio-icon { font-size: 18px; }
+    .audio-meter-bg { flex: 1; height: 8px; background: #374151; border-radius: 4px; overflow: hidden; }
+    .audio-meter-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #22c55e, #eab308, #ef4444); transition: width 0.05s; }
+
+    /* 按钮 */
+    .btn { border: none; border-radius: 12px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 16px; padding: 12px; transition: 0.2s; color: #fff; }
+    .btn:active { transform: scale(0.98); }
+    .btn-red { background: #dc2626; } .btn-red:hover { background: #b91c1c; }
+    .btn-blue { background: #2563eb; padding: 12px 24px; border-radius: 8px; } .btn-blue:hover { background: #1d4ed8; }
+    .btn-gray { background: #374151; } .btn-gray:hover { background: #4b5563; }
+    .btn-icon { flex-direction: column; background: transparent !important; font-size: 12px; gap: 4px; padding: 8px; } .btn-icon:hover { color: #fff; }
+    
+    .room-box { background: #1f2937; padding: 16px; border-radius: 12px; text-align: center; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+    .room-num { font-size: 36px; font-weight: bold; letter-spacing: 4px; color: #60a5fa; font-family: monospace; display: flex; align-items: center; gap: 8px; }
+    .copy-btn { background: transparent; border: none; color: #6b7280; cursor: pointer; } .copy-btn:hover { color: #fff; }
+    
+    .toolbar { display: flex; justify-content: space-around; background: #1f2937; border-radius: 16px; padding: 12px; }
+    
+    input { background: #374151; border: none; padding: 8px 12px; border-radius: 8px; color: #fff; text-align: center; font-size: 20px; letter-spacing: 4px; width: 160px; outline: none; }
+    input:focus { box-shadow: 0 0 0 2px #3b82f6; }
+    .spinner { width: 40px; height: 40px; border: 4px solid #4b5563; border-top-color: #3b82f6; border-radius: 50%; animation: spin 1s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* 历史记录 */
+    .history-panel { background: #1f2937; border-radius: 12px; padding: 12px; max-height: 200px; overflow-y: auto; }
+    .history-title { font-size: 14px; color: #9ca3af; margin-bottom: 8px; }
+    .history-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); gap: 8px; }
+    .history-item { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; cursor: pointer; border: 1px solid #4b5563; }
+    .history-empty { font-size: 12px; color: #6b7280; text-align: center; padding: 16px; }
+    .record-link { display: flex; align-items: center; justify-content: center; background: #374151; color: #60a5fa; text-decoration: none; font-size: 12px; padding: 8px; border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div id="loading">正在加载...</div>
+
+    <div id="envAlert" class="hidden">
+      <div class="alert-box">
+        <h2 style="font-size: 20px; margin-bottom: 12px;">⚠️ 环境不支持</h2>
+        <p>浏览器禁止在非 HTTPS 环境下调用摄像头。</p>
+        <p style="font-size: 14px; margin-top: 12px;">请勿直接双击打开本地 HTML 文件。请部署到 HTTPS 服务或通过 localhost 访问。</p>
+      </div>
+    </div>
+
+    <!-- 首页 -->
+    <div id="homeView" class="hidden">
+      <div class="home-card">
+        <h1 class="title">📱 跨设备网页监控</h1>
+        <button class="btn-card blue" onclick="enterView('collector')">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+          <h2>作为采集端 (摄像头)</h2>
+          <p>手机或电脑均可，开启画面</p>
+        </button>
+        <button class="btn-card gray" onclick="enterView('viewer')">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+          <h2>作为观看端 (远程)</h2>
+          <p>输入房间号查看实时画面</p>
+        </button>
+        <p class="tip" id="deviceTip">提示：请允许浏览器访问摄像头和麦克风权限。</p>
+      </div>
+    </div>
+
+    <!-- 采集端 -->
+    <div id="collectorView" class="hidden">
+      <div class="container">
+        <button class="back-btn" onclick="goHome()">← 返回首页</button>
+        <div class="video-wrapper" id="collectorWrapper">
+          <video id="collectorVideo" autoplay playsinline muted></video>
+          <div id="collectorOverlay" class="video-overlay">
+            <button class="btn btn-red" style="padding: 12px 24px; border-radius: 24px; font-weight: bold;" onclick="startMonitor()">🔴 开启监控</button>
+          </div>
+          <div id="collectorStatus" class="status-badge hidden">
+            <div class="dot"></div> <span id="collectorStatusText"></span>
+          </div>
+        </div>
+        <div id="roomBox" class="room-box hidden">
+          <p style="color: #9ca3af; font-size: 14px;">您的监控房间号</p>
+          <div class="room-num">
+            <span id="roomIdText"></span>
+            <button class="copy-btn" onclick="copyRoom()">复制</button>
+          </div>
+          <p style="font-size: 12px; color: #6b7280;">请在观看端输入此号码</p>
+        </div>
+        <button id="stopMonitorBtn" class="btn btn-gray hidden" onclick="stopMonitor()">关闭监控</button>
+      </div>
+    </div>
+
+    <!-- 观看端 -->
+    <div id="viewerView" class="hidden">
+      <div class="container">
+        <button class="back-btn" onclick="goHome()">← 返回首页</button>
+        <div class="video-wrapper" id="viewerWrapper">
+          <video id="viewerVideo" autoplay playsinline onclick="enterFullScreen()"></video>
+          <div id="viewerOverlay" class="video-overlay">
+            <p style="color: #d1d5db;">请输入采集端生成的房间号</p>
+            <input type="number" id="inputRoomId" placeholder="6位数字">
+            <button class="btn btn-blue" onclick="connectViewer()">连接监控</button>
+          </div>
+          <div id="viewerConnecting" class="video-overlay hidden">
+            <div class="spinner"></div>
+            <p style="color: #9ca3af;">正在连接...</p>
+          </div>
+          <div id="viewerStatus" class="status-badge hidden">
+            <div class="dot green"></div> 实时监控中
+          </div>
+        </div>
+        
+        <!-- 音量条 -->
+        <div id="audioMeterContainer" class="audio-meter-container hidden">
+          <span class="audio-icon">🎤</span>
+          <div class="audio-meter-bg">
+            <div class="audio-meter-fill" id="audioMeterFill"></div>
+          </div>
+        </div>
+
+        <div id="viewerToolbar" class="toolbar hidden">
+          <button class="btn btn-icon" onclick="takeSnapshot()">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+            截图
+          </button>
+          <button class="btn btn-icon" id="recordBtn" onclick="toggleRecording()">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle></svg>
+            录像
+          </button>
+          <button class="btn btn-icon" onclick="toggleMute()">
+            <svg id="muteIcon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>
+            <span id="muteText">静音</span>
+          </button>
+          <button class="btn btn-icon" style="color: #f87171;" onclick="disconnectViewer()">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2m5.66 0H14a2 2 0 0 1 2 2v3.34l1 1L23 7v10"></path></svg>
+            断开
+          </button>
+        </div>
+
+        <!-- 历史记录 -->
+        <div id="historyPanel" class="history-panel hidden">
+          <div class="history-title">历史记录 (点击下载)</div>
+          <div id="historyGrid" class="history-grid">
+            <div class="history-empty">暂无截图或录像记录</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry/i.test(navigator.userAgent);
+    let peer = null, localStream = null, remoteStream = null, wakeLock = null;
+    let mediaRecorder = null, recordedChunks = [], isRecording = false, isMuted = false;
+    let audioContext = null, analyser = null, audioMeterAnimation = null;
+
+    window.onload = () => {
+      document.getElementById('loading').classList.add('hidden');
+      if (!window.isSecureContext) {
+        document.getElementById('envAlert').classList.remove('hidden');
+        return;
+      }
+      document.getElementById('deviceTip').innerText = `当前设备：${isMobile ? '📱 手机/平板' : '💻 电脑'}\n提示：点击按钮将自动全屏，请允许权限。`;
+      switchView('home');
+    };
+
+    function switchView(view) {
+      ['homeView', 'collectorView', 'viewerView'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      document.getElementById(view + 'View').classList.remove('hidden');
+    }
+
+    // 进入页面时自动全屏
+    function enterView(view) {
+      // 尝试触发全屏 (需用户手势触发)
+      if (document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(err => console.log("全屏被阻止:", err));
+      }
+      switchView(view);
+    }
+
+    function goHome() {
+      if (peer) {
+        if (localStream) localStream.getTracks().forEach(t => t.stop());
+        if (remoteStream) remoteStream.getTracks().forEach(t => t.stop());
+        peer.destroy(); peer = null;
+      }
+      if (wakeLock) wakeLock.release();
+      if (audioMeterAnimation) cancelAnimationFrame(audioMeterAnimation);
+      if (audioContext) { audioContext.close(); audioContext = null; }
+      if (document.fullscreenElement) document.exitFullscreen().catch(e => {});
+      switchView('home');
+    }
+
+    // ==================== 采集端 ====================
+    function startMonitor() {
+      const constraints = {
+        video: { facingMode: isMobile ? 'environment' : 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: true
+      };
+
+      navigator.mediaDevices.getUserMedia(constraints).then(stream => {
+        localStream = stream;
+        const video = document.getElementById('collectorVideo');
+        video.srcObject = stream;
+        video.style.transform = isMobile ? 'none' : 'scaleX(-1)';
+
+        if ('wakeLock' in navigator) {
+          navigator.wakeLock.request('screen').then(lock => wakeLock = lock).catch(e => console.warn(e));
+        }
+
+        const roomId = Math.floor(100000 + Math.random() * 900000).toString();
+        document.getElementById('roomIdText').innerText = roomId;
+        peer = new Peer(roomId);
+
+        peer.on('open', () => {
+          document.getElementById('collectorOverlay').classList.add('hidden');
+          document.getElementById('roomBox').classList.remove('hidden');
+          document.getElementById('stopMonitorBtn').classList.remove('hidden');
+          updateCollectorStatus('waiting');
+        });
+
+        peer.on('connection', (conn) => {
+          conn.on('open', () => {
+            const call = peer.call(conn.peer, localStream);
+            call.on('stream', () => updateCollectorStatus('connected'));
+          });
+        });
+
+        peer.on('error', (err) => {
+          console.error(err);
+          alert('房间号冲突或网络错误，请重试');
+          stopMonitor();
+        });
+      }).catch(err => {
+        console.error('获取摄像头失败:', err);
+        alert('无法获取摄像头权限，请检查浏览器设置或是否被占用。');
+      });
+    }
+
+    function updateCollectorStatus(status) {
+      const badge = document.getElementById('collectorStatus');
+      const text = document.getElementById('collectorStatusText');
+      const dot = badge.querySelector('.dot');
+      badge.classList.remove('hidden');
+      dot.className = 'dot';
+      if (status === 'waiting') { dot.classList.add('yellow'); text.innerText = '等待连接'; }
+      else if (status === 'connected') { dot.classList.add('green'); text.innerText = '已连接'; }
+      else { dot.classList.add('red'); text.innerText = '已断开'; }
+    }
+
+    function stopMonitor() {
+      if (localStream) localStream.getTracks().forEach(t => t.stop());
+      if (peer) { peer.destroy(); peer = null; }
+      if (wakeLock) { wakeLock.release(); wakeLock = null; }
+      document.getElementById('collectorVideo').srcObject = null;
+      document.getElementById('collectorOverlay').classList.remove('hidden');
+      document.getElementById('roomBox').classList.add('hidden');
+      document.getElementById('stopMonitorBtn').classList.add('hidden');
+      document.getElementById('collectorStatus').classList.add('hidden');
+    }
+
+    function copyRoom() {
+      const text = document.getElementById('roomIdText').innerText;
+      navigator.clipboard.writeText(text).then(() => alert('房间号已复制'));
+    }
+
+    // ==================== 观看端 ====================
+    function connectViewer() {
+      const inputId = document.getElementById('inputRoomId').value;
+      if (!inputId) return;
+
+      document.getElementById('viewerOverlay').classList.add('hidden');
+      document.getElementById('viewerConnecting').classList.remove('hidden');
+
+      peer = new Peer();
+
+      peer.on('open', () => {
+        const conn = peer.connect(inputId);
+        conn.on('error', () => { alert('连接失败，请检查房间号'); resetViewerUI(); });
+      });
+
+      peer.on('call', (call) => {
+        call.answer();
+        call.on('stream', (stream) => {
+          remoteStream = stream;
+          const video = document.getElementById('viewerVideo');
+          video.srcObject = stream;
+          
+          // 视频尺寸自适应
+          video.onloadedmetadata = () => {
+            const wrapper = document.getElementById('viewerWrapper');
+            const ratio = video.videoWidth / video.videoHeight;
+            if (ratio > 1) {
+              wrapper.style.aspectRatio = ratio; // 横屏
+            } else {
+              wrapper.style.aspectRatio = ratio; // 竖屏
+              wrapper.style.maxHeight = '70vh';
+            }
+          };
+
+          document.getElementById('viewerConnecting').classList.add('hidden');
+          document.getElementById('viewerStatus').classList.remove('hidden');
+          document.getElementById('viewerToolbar').classList.remove('hidden');
+          document.getElementById('historyPanel').classList.remove('hidden');
+          document.getElementById('audioMeterContainer').classList.remove('hidden');
+          
+          initAudioMeter(stream);
+        });
+        call.on('close', () => { alert('监控已断开'); resetViewerUI(); });
+      });
+
+      peer.on('error', (err) => {
+        console.error(err);
+        alert('无法连接，请确认房间号无误');
+        resetViewerUI();
+      });
+    }
+
+    function resetViewerUI() {
+      if (remoteStream) remoteStream.getTracks().forEach(t => t.stop());
+      if (peer) { peer.destroy(); peer = null; }
+      if (audioMeterAnimation) cancelAnimationFrame(audioMeterAnimation);
+      if (audioContext) { audioContext.close(); audioContext = null; }
+      document.getElementById('viewerVideo').srcObject = null;
+      document.getElementById('viewerConnecting').classList.add('hidden');
+      document.getElementById('viewerStatus').classList.add('hidden');
+      document.getElementById('viewerToolbar').classList.add('hidden');
+      document.getElementById('audioMeterContainer').classList.add('hidden');
+      document.getElementById('viewerOverlay').classList.remove('hidden');
+      document.getElementById('viewerWrapper').style.aspectRatio = 'auto';
+    }
+
+    function disconnectViewer() { resetViewerUI(); }
+
+    // 初始化音量检测
+    function initAudioMeter(stream) {
+      audioContext = new (window.AudioContext || window.webkitAudioContext)();
+      const source = audioContext.createMediaStreamSource(stream);
+      analyser = audioContext.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      const dataArray = new Uint8Array(analyser.frequencyBinCount);
+      
+      const updateMeter = () => {
+        analyser.getByteFrequencyData(dataArray);
+        let sum = 0;
+        for(let i = 0; i < dataArray.length; i++) sum += dataArray[i];
+        let avg = sum / dataArray.length;
+        // 放大音量条变化效果
+        let percentage = Math.min(100, (avg / 128) * 150); 
+        document.getElementById('audioMeterFill').style.width = `${percentage}%`;
+        audioMeterAnimation = requestAnimationFrame(updateMeter);
+      };
+      updateMeter();
+    }
+
+    // 历史记录管理
+    function addSnapshotToHistory(dataUrl) {
+      const grid = document.getElementById('historyGrid');
+      const empty = grid.querySelector('.history-empty');
+      if (empty) empty.remove();
+      const img = document.createElement('img');
+      img.src = dataUrl;
+      img.className = 'history-item';
+      img.onclick = () => {
+        const link = document.createElement('a');
+        link.download = `snapshot_${Date.now()}.png`;
+        link.href = dataUrl;
+        link.click();
+      };
+      grid.prepend(img);
+    }
+
+    function addRecordingToHistory(url) {
+      const grid = document.getElementById('historyGrid');
+      const empty = grid.querySelector('.history-empty');
+      if (empty) empty.remove();
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `recording_${Date.now()}.webm`;
+      link.className = 'history-item record-link';
+      link.innerText = '⬇️ 下载录像';
+      grid.prepend(link);
+    }
+
+    function takeSnapshot() {
+      const video = document.getElementById('viewerVideo');
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext('2d').drawImage(video, 0, 0);
+      const dataUrl = canvas.toDataURL('image/png');
+      addSnapshotToHistory(dataUrl);
+    }
+
+    function toggleRecording() {
+      const btn = document.getElementById('recordBtn');
+      if (!isRecording) {
+        recordedChunks = [];
+        mediaRecorder = new MediaRecorder(remoteStream);
+        mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) recordedChunks.push(e.data); };
+        mediaRecorder.onstop = () => {
+          const blob = new Blob(recordedChunks, { type: 'video/webm' });
+          addRecordingToHistory(URL.createObjectURL(blob));
+        };
+        mediaRecorder.start();
+        isRecording = true;
+        btn.style.color = '#ef4444';
+        btn.querySelector('svg').innerHTML = '<rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>';
+        btn.querySelector('span').innerText = '停止';
+      } else {
+        mediaRecorder.stop();
+        isRecording = false;
+        btn.style.color = '';
+        btn.querySelector('svg').innerHTML = '<circle cx="12" cy="12" r="10"></circle>';
+        btn.querySelector('span').innerText = '录像';
+      }
+    }
+
+    function toggleMute() {
+      const video = document.getElementById('viewerVideo');
+      video.muted = !isMuted;
+      isMuted = !isMuted;
+      document.getElementById('muteText').innerText = isMuted ? '取消静音' : '静音';
+      document.getElementById('muteIcon').innerHTML = isMuted ? 
+        '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line>' :
+        '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path>';
+    }
+
+    function enterFullScreen() {
+      const video = document.getElementById('viewerVideo');
+      if (video.requestFullscreen) video.requestFullscreen();
+    }
+  </script>
+</body>
+</html>
